@@ -75,8 +75,9 @@ static const uint8_t g_shld[] = { 0xFA, 0xB8, 0x34, 0x12, 0xBB, 0xCD, 0xAB, 0x0F
 /* cli; mov word [700h],10h; mov word [702h],2000h; lfs si,[700h];
    mov byte [fs:10h],5Ah; mov ax,2000h; mov ds,ax; mov al,[10h]; hlt */
 static const uint8_t g_lfs[] = { 0xFA, 0xC7, 0x06, 0x00, 0x07, 0x10, 0x00, 0xC7, 0x06, 0x02, 0x07, 0x00, 0x20, 0x0F, 0xB4, 0x36, 0x00, 0x07, 0x64, 0xC6, 0x06, 0x10, 0x00, 0x5A, 0xB8, 0x00, 0x20, 0x8E, 0xD8, 0xA0, 0x10, 0x00, 0xF4 };
-/* cli; nop; db 66h; mov ax,1; hlt */
-static const uint8_t g_op66[] = { 0xFA, 0x90, 0x66, 0xB8, 0x01, 0x00, 0xF4 };
+/* cli; nop; db 66h; enter 8,0; hlt. 1.1.0: 66h itself works now, see
+   tests/test_wide.c; this is the one instruction that has no 32-bit form */
+static const uint8_t g_op66[] = { 0xFA, 0x90, 0x66, 0xC8, 0x08, 0x00, 0x00, 0xF4 };
 /* cli; cpuid; hlt */
 static const uint8_t g_cpuid[] = { 0xFA, 0x0F, 0xA2, 0xF4 };
 /* cli; db 0Fh,0FFh,10h (the BIOS trap, from the wrong segment); hlt */
@@ -158,9 +159,9 @@ static void test_cpu(void){
 
     printf("  what it refuses, and how it says so\n");
     r = cpu_run(&e, g_op66, sizeof g_op66);
-    check("a 66h prefix stops it", r == EMU_FAULT);
+    check("ENTER with a 66h prefix stops it", r == EMU_FAULT);
     check("...at the instruction, not after it", e.fault_cs == 0 && e.fault_ip == 0x1002 && e.fault_op[0] == 0x66);
-    check("...and the reason names the 32-bit register", e.fault_why && strstr(e.fault_why, "32-bit"));
+    check("...and the reason names the 32-bit form", e.fault_why && strstr(e.fault_why, "32-bit"));
     r = cpu_run(&e, g_cpuid, sizeof g_cpuid);
     check("CPUID stops it, by name", r == EMU_FAULT && strstr(e.fault_why, "CPUID"));
 
@@ -385,7 +386,7 @@ static void test_bios(void){
     pc_key(&pc, 'x');
     pc_go(10);
     check("HavenDOS's Enter ('\\n') is a PC's Enter: CR, scancode 1Ch",
-          (pc_key(&pc, '\n'), pc.keyq[(pc.kq_tail + 31) % 32] == ((0x1C << 8) | 13)));
+          (pc_key(&pc, '\n'), pc.keyq[(pc.kq_tail + PC_KEYQ - 2) % PC_KEYQ] == ((0x1C << 8) | 13)));
     check("a key arrives through IRQ 1 and the guest's own INT 9 sees it on port 60h", pw(0x502) == 1);
     check("...and chaining to the BIOS's INT 9 puts it in the buffer for INT 16h",
           pw(0x508) == (uint16_t)((0x2D << 8) | 'x'));
@@ -411,7 +412,19 @@ static void test_bios(void){
 
     boot_bytes(b_mode13, sizeof b_mode13);
     pc_go(5);
-    check("a graphics mode is named in the notice, not ignored", strstr(pc.notice, "13h") != 0);
+    {
+        pc_screen_t s; int gw, gh;
+        pc_screen(&pc, &s); vga_size(&pc.vga, &gw, &gh);
+        check("INT 10h AX=13h: a graphics mode, 320x200", !s.text && vga_graphics(&pc.vga) && gw == 320 && gh == 200);
+        check("...and nothing is said to be missing", !strstr(pc.notice, "13h"));
+    }
+    boot_bytes(b_hook9, sizeof b_hook9);
+    pc_go(10);
+    pc_key(&pc, 'X');
+    check("a capital comes with Shift down before it and up after it, for a system that reads port 60h",
+          (pc.keyq[(pc.kq_tail + PC_KEYQ - 1) % PC_KEYQ] >> 8) == 0xAA && (pc.keyq[(pc.kq_tail + PC_KEYQ - 4) % PC_KEYQ] >> 8) == 0x2A);
+    pc_go(10);
+    check("...and the BIOS still gives INT 16h the capital", pw(0x508) == (uint16_t)((0x2D << 8) | 'X'));
     boot_bytes(b_dos, sizeof b_dos);
     pc_go(5);
     check("a DOS call is named in the notice", strstr(pc.notice, "DOS") != 0);

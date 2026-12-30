@@ -16,10 +16,10 @@ CC      = gcc
 MINGW   = x86_64-w64-mingw32
 CFLAGS  = -O2 -std=gnu99 -Wall -Wextra -Wno-format-truncation -Wno-builtin-declaration-mismatch \
           -iquote include -iquote src -iquote build
-EMU     = emu/cpu86.c emu/pcbios.c emu/cpu386.c emu/pc386.c
-CORE    = src/retropc.c src/font.c $(EMU)
+EMU     = emu/cpu86.c emu/pcbios.c emu/cpu386.c emu/pc386.c emu/vgacard.c emu/pcfont.c
+CORE    = src/retropc.c $(EMU)
 HDRS    = src/retropc.h src/version.h include/emu86.h include/emu386.h include/pcbios.h \
-          include/pc386.h include/keys.h include/types.h include/font8x16.h build/retro_images.h
+          include/pc386.h include/vgacard.h include/font8x8.h include/keys.h include/types.h include/font8x16.h build/retro_images.h
 
 all: build/retropc build/retropc-headless
 
@@ -54,8 +54,24 @@ test: build/retro_images.h
 	@echo "── test_emu86 ─────────────────────────────"
 	@echo "  the 8086/80186, its BIOS, and K-DOS against QEMU's screens and disk"
 	@$(CC) -std=gnu99 -g -fsanitize=address,undefined -iquote include -iquote build \
-	       -Wno-builtin-declaration-mismatch -o /tmp/rp_temu tests/test_emu86.c emu/cpu86.c emu/pcbios.c && \
+	       -Wno-builtin-declaration-mismatch -o /tmp/rp_temu tests/test_emu86.c emu/cpu86.c emu/pcbios.c emu/vgacard.c emu/pcfont.c && \
 	  python3 tools/run_suite.py --name test_emu86 --min 86 -- /tmp/rp_temu
+	@echo "── test_wide ──────────────────────────────"
+	@echo "  32-bit registers on the 8086 side: random instructions against the 386"
+	@$(CC) -std=gnu99 -O1 -g -fsanitize=address,undefined -iquote include -Wno-builtin-declaration-mismatch \
+	       -o /tmp/rp_twide tests/test_wide.c emu/cpu86.c emu/cpu386.c emu/vgacard.c && \
+	  python3 tools/run_suite.py --name test_wide --min 3 -- /tmp/rp_twide
+	@echo "── test_vga ───────────────────────────────"
+	@echo "  the VGA: nine graphics modes drawn by boot sectors, its registers, nonsense"
+	@$(CC) -std=gnu99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -iquote include -iquote tests \
+	       -Wno-builtin-declaration-mismatch -o /tmp/rp_tvga tests/test_vga.c emu/cpu86.c emu/pcbios.c emu/vgacard.c emu/pcfont.c && \
+	  ASAN_OPTIONS=detect_leaks=0 python3 tools/run_suite.py --name test_vga --min 19 -- /tmp/rp_tvga
+	@echo "── test_review ────────────────────────────"
+	@echo "  what a review of 1.1.0 found: ECX behind a 67h, graphics pages, a held Shift, the PS/2 port"
+	@$(CC) -std=gnu99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -iquote include \
+	       -Wno-builtin-declaration-mismatch -o /tmp/rp_trev tests/test_review.c emu/cpu86.c emu/pcbios.c emu/vgacard.c emu/pcfont.c \
+	       emu/cpu386.c emu/pc386.c && \
+	  ASAN_OPTIONS=detect_leaks=0 python3 tools/run_suite.py --name test_review --min 17 -- /tmp/rp_trev
 	@echo "── test_emu386 ────────────────────────────"
 	@echo "  the 386: its ALU against this CPU, programs, BOOT OS booted, the keyboard's bytes"
 	@$(CC) -std=gnu99 -O2 -iquote include -iquote build -Wall -Wno-builtin-declaration-mismatch \
@@ -71,7 +87,7 @@ test: build/retro_images.h
 	@$(CC) $(CFLAGS) -o /tmp/rp_trp $(CORE) src/host_null.c src/plat_posix.c && \
 	 $(CC) -O1 -g -fsanitize=address,undefined $(filter-out -O2,$(CFLAGS)) -o /tmp/rp_trp_asan \
 	       $(CORE) src/host_null.c src/plat_posix.c && \
-	  python3 tools/run_suite.py --name test_retropc --min 46 -- python3 tests/test_retropc.py /tmp/rp_trp /tmp/rp_trp_asan
+	  python3 tools/run_suite.py --name test_retropc --min 56 -- python3 tests/test_retropc.py /tmp/rp_trp /tmp/rp_trp_asan
 
 clean:
 	rm -rf build dist

@@ -6,6 +6,7 @@
    virtual clock, and prints the old PC's screen as text at the end.
 
      retropc-headless [--keys <script>] [--after <ms>] [--speed <M>]
+                      [--shot <file.ppm>]
                       [retropc's own arguments]
 
    THE SCRIPT is typed one key every 60 virtual ms, so each key
@@ -13,6 +14,7 @@
      \n Enter   \t Tab   \b Backspace   \e Esc   \\ a backslash
      {F1}..{F12} {UP} {DOWN} {LEFT} {RIGHT} {HOME} {END} {PGUP} {PGDN}
      {W<ms>}    wait that many virtual milliseconds
+     {M<dx>,<dy>,<buttons>}  the mouse, in 640ths and 400ths (1.1.0)
    After the last key it runs --after more ms (default 2000), then
    closes the window, and the program prints the screen and exits.
 
@@ -34,7 +36,32 @@ static uint32_t    g_after = 2000, g_end;
 static int         g_closed;
 
 int  host_open(const char *t){ (void)t; return 0; }
-void host_present(const uint32_t *px){ (void)px; }
+/* --shot FILE.ppm: the last picture, in pixels, when the program ends */
+static uint32_t    g_pic[RP_MAX_W * RP_MAX_H];
+static int         g_pw, g_ph;
+static const char *g_shot;
+void host_present(const uint32_t *px, int w, int h){
+    memcpy(g_pic, px, (size_t)(w * h) * 4); g_pw = w; g_ph = h;
+}
+static void save_shot(void){
+    FILE *f = g_shot && g_pw ? fopen(g_shot, "wb") : 0;
+    if(!f) return;
+    fprintf(f, "P6\n%d %d\n255\n", g_pw, g_ph);
+    for(int i = 0; i < g_pw * g_ph; i++){
+        unsigned char c[3] = { (unsigned char)(g_pic[i] >> 16), (unsigned char)(g_pic[i] >> 8), (unsigned char)g_pic[i] };
+        fwrite(c, 1, 3, f);
+    }
+    fclose(f);
+}
+
+/* the script's {M<dx>,<dy>,<buttons>} */
+static int g_mdx, g_mdy, g_mb, g_mnew;
+int host_mouse(int *dx, int *dy, int *b){
+    if(!g_mnew) return 0;
+    *dx = g_mdx; *dy = g_mdy; *b = g_mb;
+    g_mnew = 0;
+    return 1;
+}
 void host_title(const char *t){ if(getenv("RETROPC_TITLES")) fprintf(stderr, "[title] %s\n", t); }
 void host_close(void){}
 uint32_t host_ms(void){ return T; }
@@ -60,6 +87,9 @@ int host_key(void){
             if(!e || (n = (size_t)(e - g_keys - 1)) >= sizeof name){ fprintf(stderr, "bad script at %s\n", g_keys); exit(2); }
             memcpy(name, g_keys + 1, n); name[n] = 0;
             g_keys = e + 1;
+            if(name[0] == 'M' && sscanf(name + 1, "%d,%d,%d", &g_mdx, &g_mdy, &g_mb) == 3){
+                g_mnew = 1; g_next_key = T + 60; return RP_KEY_NONE;
+            }
             if(name[0] == 'W'){ g_next_key = T + (uint32_t)atoi(name + 1); continue; }
             k = 0;
             for(unsigned i = 0; i < sizeof g_named / sizeof g_named[0]; i++)
@@ -92,7 +122,11 @@ int main(int argc, char **argv){
         if(!strcmp(argv[i], "--keys") && i + 1 < argc) g_keys = argv[++i];
         else if(!strcmp(argv[i], "--after") && i + 1 < argc) g_after = (uint32_t)atoi(argv[++i]);
         else if(!strcmp(argv[i], "--speed") && i + 1 < argc) rp_frame_cap = (uint32_t)atoi(argv[++i]) * 1000000u;
+        else if(!strcmp(argv[i], "--shot") && i + 1 < argc) g_shot = argv[++i];
         else rest[n++] = argv[i];
     }
-    return rp_main(n, rest);
+    n = rp_main(n, rest);
+    save_shot();
+    free(rest);
+    return n;
 }

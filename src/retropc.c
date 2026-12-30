@@ -40,7 +40,6 @@
 #include "version.h"
 #define RP_VERSION RETROPC_VERSION
 
-void rp_font_build(unsigned char *f);
 
 #define LEAVE_KEY   KEY_F4
 #define FD_MAX      2949120u              /* a 2.88 MB floppy         */
@@ -58,11 +57,18 @@ static int           g_direct;            /* started on a file: F4 quits */
 static int           g_quit;              /* the window was closed      */
 
 /* ── the screen: 80x25 cells, as a PC's text mode holds them ─────── */
-static uint8_t  g_cells[80 * 25 * 2];
+static uint8_t  g_cells[80 * RP_ROWS * 2];
+static int      g_rows = 25, g_charh = 16;   /* 28 of 14 lines, 50 of 8 (1.1.0) */
+static uint8_t  g_font8[256 * 8];
 static int      g_cx, g_cy, g_cursor;
 static int      g_blink = 1;          /* attribute bit 7: blink, or a bright background */
-static uint32_t g_px[RP_W * RP_H], g_shown[RP_W * RP_H];
-static int      g_shown_ok;
+static uint32_t g_px[RP_MAX_W * RP_MAX_H], g_shown[RP_MAX_W * RP_MAX_H];
+static int      g_shown_ok, g_shown_w, g_shown_h;
+
+/* a graphics mode, when one is on: drawn by emu/vgacard.c (1.1.0) */
+static int      g_gfx, g_gw, g_gh;
+static uint8_t  g_gpx[VGA_MAX_W * VGA_MAX_H];
+static uint32_t g_gpal[256];
 
 static const uint32_t g_pal[16] = {      /* the VGA's 16 text colours */
     0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
@@ -72,7 +78,7 @@ enum { BLACK, BLUE, GREEN, CYAN, RED, MAGENTA, BROWN, LGREY,
        DGREY, LBLUE, LGREEN, LCYAN, LRED, LMAGENTA, YELLOW, WHITE };
 
 static void cell(int x, int y, int ch, int fg, int bg){
-    if(x < 0 || x >= 80 || y < 0 || y >= 25) return;
+    if(x < 0 || x >= 80 || y < 0 || y >= RP_ROWS) return;
     g_cells[(y * 80 + x) * 2] = (uint8_t)ch;
     g_cells[(y * 80 + x) * 2 + 1] = (uint8_t)((bg << 4) | fg);
 }
@@ -82,7 +88,7 @@ static void put(int x, int y, const char *s, int fg, int bg){
 static void fill(int x, int y, int w, int h, int bg){
     for(int r = 0; r < h; r++) for(int c = 0; c < w; c++) cell(x + c, y + r, ' ', WHITE, bg);
 }
-static void clear(void){ fill(0, 0, 80, 25, BLACK); g_cursor = 0; g_blink = 1; }
+static void clear(void){ g_gfx = 0; g_rows = 25; g_charh = 16; fill(0, 0, 80, 25, BLACK); g_cursor = 0; g_blink = 1; }
 
 /* Cells into pixels, and to the window if anything changed. The blink
    bit blinks, as on a VGA: QEMU's screens, which the K-DOS suite was
@@ -90,28 +96,35 @@ static void clear(void){ fill(0, 0, 80, 25, BLACK); g_cursor = 0; g_blink = 1; }
    two rows of its cell, every 16 frames. */
 static void present(void){
     uint32_t ms = host_ms();
-    int cur_on = (ms / 267) & 1, blink_on = (ms / 533) & 1;
-    for(int y = 0; y < 25; y++)
+    int w = g_gfx ? g_gw : RP_W, h = g_gfx ? g_gh : RP_H;
+    if(g_gfx){
+        for(int i = 0; i < w * h; i++) g_px[i] = g_gpal[g_gpx[i]];
+        goto show;
+    }
+    int cur_on = (ms / 267) & 1, blink_on = (ms / 533) & 1, H = g_charh;
+    if(g_rows * H < RP_H) memset(g_px + g_rows * H * RP_W, 0, (size_t)(RP_H - g_rows * H) * RP_W * 4);
+    for(int y = 0; y < g_rows; y++)
         for(int x = 0; x < 80; x++){
             uint8_t ch = g_cells[(y * 80 + x) * 2], at = g_cells[(y * 80 + x) * 2 + 1];
             uint32_t fg = g_pal[at & 15], bg = g_pal[(at >> 4) & (g_blink ? 7 : 15)];
-            const unsigned char *gl = g_font + ch * 16;
+            const unsigned char *gl = H == 8 ? g_font8 + ch * 8 : g_font + ch * 16 + (H == 14);
             int hide = g_blink && (at & 0x80) && !blink_on;
-            for(int r = 0; r < 16; r++){
+            for(int r = 0; r < H; r++){
                 unsigned bits = hide ? 0 : gl[r];
-                if(g_cursor && x == g_cx && y == g_cy && r >= 14 && cur_on) bits = 0xFF;
-                uint32_t *o = g_px + (y * 16 + r) * RP_W + x * 8;
+                if(g_cursor && x == g_cx && y == g_cy && r >= H - 2 && cur_on) bits = 0xFF;
+                uint32_t *o = g_px + (y * H + r) * RP_W + x * 8;
                 for(int b = 0; b < 8; b++) o[b] = (bits & (0x80 >> b)) ? fg : bg;
             }
         }
-    if(g_shown_ok && !memcmp(g_px, g_shown, sizeof g_px)) return;
-    memcpy(g_shown, g_px, sizeof g_px);
-    g_shown_ok = 1;
-    host_present(g_px);
+show:
+    if(g_shown_ok && w == g_shown_w && h == g_shown_h && !memcmp(g_px, g_shown, (size_t)(w * h) * 4)) return;
+    memcpy(g_shown, g_px, (size_t)(w * h) * 4);
+    g_shown_ok = 1; g_shown_w = w; g_shown_h = h;
+    host_present(g_px, w, h);
 }
 
 void rp_screen_text(char *out){
-    for(int y = 0; y < 25; y++){
+    for(int y = 0; y < g_rows; y++){
         int n = 0;
         for(int x = 0; x < 80; x++){
             uint8_t c = g_cells[(y * 80 + x) * 2];
@@ -121,11 +134,11 @@ void rp_screen_text(char *out){
         for(int x = n + 1; x < 80; x++) out[y * 81 + x] = ' ';
         out[y * 81 + 80] = '\n';
     }
-    out[25 * 81] = 0;
+    out[g_rows * 81] = 0;
 }
 
 static void dump_screen(void){
-    char t[25 * 81 + 1];
+    char t[RP_ROWS * 81 + 1];
     if(!rp_dump) return;
     rp_screen_text(t);
     /* trailing spaces off each line, for a readable diff */
@@ -243,6 +256,7 @@ static void hex(char *o, uint32_t v, int digits){
 
 /* a box over the old PC's screen, for when it has stopped */
 static void draw_stopped(const char *title, const char *l1, const char *l2, const char *l3){
+    if(g_gfx) clear();
     fill(8, 8, 64, 9, DGREY);
     fill(9, 9, 62, 7, BLACK);
     put(11, 9, title, LCYAN, BLACK);
@@ -271,12 +285,33 @@ static int feed_keys(void (*to)(void *, int), void *p, int *stopped, int *restar
 }
 static void key86(void *p, int k){ pc_key((pc_t *)p, k); }
 static void key386(void *p, int k){ pc386_key((pc386_t *)p, k); }
+static void mouse86(void *p, int x, int y, int b){ pc_mouse((pc_t *)p, x, y, b); }
+static void mouse386(void *p, int x, int y, int b){ pc386_mouse((pc386_t *)p, x, y, b); }
+
+/* The pointer, to the old PC, in its own pixels. */
+static void feed_mouse(void (*to)(void *, int, int, int), void *p){
+    static int rx, ry;                        /* what did not make a whole pixel yet */
+    int dx, dy, b, w = g_gfx ? g_gw : RP_W, h = g_gfx ? g_gh : RP_H;
+    if(!host_mouse(&dx, &dy, &b)) return;
+    rx += dx * w; ry += dy * h;
+    dx = rx / RP_W; dy = ry / RP_H;
+    rx -= dx * RP_W; ry -= dy * RP_H;
+    to(p, dx, dy, b);
+}
 
 /* ── the 8086 PC: a floppy ────────────────────────────────────────── */
+static void show_gfx(const vga_t *v, const uint8_t *b8000){
+    g_gfx = 1;
+    vga_size(v, &g_gw, &g_gh);
+    vga_draw(v, b8000, g_gpx, g_gpal);
+}
 static void show_pc(const pc_t *p){
     pc_screen_t s;
     pc_screen(p, &s);
-    for(int y = 0; y < 25; y++)
+    if(!s.text){ show_gfx(&p->vga, p->mem + 0xB8000); return; }
+    g_gfx = 0;
+    g_charh = s.charh; g_rows = s.rows * s.charh > RP_H ? RP_H / s.charh : s.rows;
+    for(int y = 0; y < g_rows; y++)
         for(int x = 0; x < 80; x++){
             uint8_t ch = 0, at = 0x07;
             if(y < s.rows && x < s.cols){
@@ -286,13 +321,9 @@ static void show_pc(const pc_t *p){
             g_cells[(y * 80 + x) * 2] = ch;
             g_cells[(y * 80 + x) * 2 + 1] = at;
         }
-    g_cursor = s.cursor_on && s.cx < 80 && s.cy < 25;
+    g_cursor = s.cursor_on && s.cx < 80 && s.cy < g_rows;
     g_cx = s.cx; g_cy = s.cy;
-    g_blink = 1;
-    if(!s.text){
-        fill(14, 11, 52, 3, DGREY);
-        put(16, 12, "It switched to a graphics mode Retro PC cannot show.", WHITE, DGREY);
-    }
+    g_blink = (p->vga.attr[0x10] & 0x08) != 0;
 }
 
 static void run_floppy(const char *title, const uint8_t *img, uint32_t size, const char *hdpath){
@@ -304,7 +335,7 @@ static void run_floppy(const char *title, const uint8_t *img, uint32_t size, con
     int r = EMU_BUDGET, stopped = 0, restart = 0;
     long n;
 
-    if(size > FD_MAX){ say(title, "bigger than a 2.88 MB floppy; the 8086 PC boots floppies"); wait_key(); return; }
+    if(size > FD_MAX){ say(title, "bigger than a 2.88 MB floppy; this PC boots floppies"); wait_key(); return; }
     fd = (uint8_t *)calloc(1, fdsz);
     if(!fd){ say(title, "not enough memory"); return; }
     memcpy(fd, img, size);
@@ -341,12 +372,13 @@ static void run_floppy(const char *title, const uint8_t *img, uint32_t size, con
                 draw_stopped(r == EMU_FAULT ? "The old PC stopped: it used an instruction" : "The old PC has stopped.",
                              r == EMU_FAULT ? p.cpu.fault_why :
                              r == EMU_HALT ? "It halted the CPU with interrupts off: it has finished." : p.notice,
-                             r == EMU_FAULT ? "This PC is an 80186 with the 386's 16-bit additions." : 0,
+                             r == EMU_FAULT ? "This PC is a 386 in real mode: no protected mode, no FPU." : 0,
                              where[0] ? where : 0);
                 stopped = 1;
             }
         }
         present();
+        feed_mouse(mouse86, &p);
         if(feed_keys(key86, &p, &stopped, &restart)) break;
         if(restart){
             restart = 0; stopped = 0;
@@ -373,14 +405,13 @@ static void run_floppy(const char *title, const uint8_t *img, uint32_t size, con
 static void show_386(const pc386_t *p){
     pc386_screen_t s;
     pc386_screen(p, &s);
-    memcpy(g_cells, s.cells, sizeof g_cells);
-    g_blink = (p->attr[0x10] & 0x08) != 0;
-    g_cursor = s.cursor_on && !s.graphics && s.cx < 80 && s.cy < 25;
+    if(s.graphics){ show_gfx(&p->vga, p->mem + 0xB8000); return; }
+    g_gfx = 0;
+    g_rows = 25; g_charh = 16;
+    memcpy(g_cells, s.cells, 80 * 25 * 2);
+    g_blink = (p->vga.attr[0x10] & 0x08) != 0;
+    g_cursor = s.cursor_on && s.cx < 80 && s.cy < g_rows;
     g_cx = s.cx; g_cy = s.cy;
-    if(s.graphics){
-        fill(14, 11, 52, 3, DGREY);
-        put(16, 12, "It switched to a graphics mode Retro PC cannot show yet.", WHITE, DGREY);
-    }
 }
 
 static int is_gfx_entry(const pc386_entry_t *e){
@@ -409,7 +440,6 @@ static int pick_entry(const char *title, pc386_entry_t *e, int n){
             else if(is_gfx_entry(&e[i])) put(66, 6 + i, "graphics", on ? BLACK : DGREY, on ? CYAN : BLACK);
         }
         put(4, 19, e[sel].mb2 ? "A 64-bit kernel: Retro PC's 386 cannot run it yet." :
-                   is_gfx_entry(&e[sel]) ? "Graphics entries boot, but the screen is not shown yet: choose a text one." :
                    "A 32-bit kernel, loaded the way GRUB loads it, on an emulated 386.", DGREY, BLACK);
         put(4, 21, "Inside: F4 leaves. Old builds count their own delays, so a boot", DGREY, BLACK);
         put(4, 22, "animation runs at the speed of this emulator, not of the old PC.", DGREY, BLACK);
@@ -485,6 +515,7 @@ again:
             }
         }
         present();
+        feed_mouse(mouse386, &p);
         if(feed_keys(key386, &p, &stopped, &restart)) break;
         if(restart){
             restart = 0; stopped = 0;
@@ -573,15 +604,15 @@ static void menu(void){
         fill(0, 0, 80, 1, BLUE);
         put(2, 0, "Retro PC", WHITE, BLUE);
         put(56, 0, "Tech Haven Studios", LCYAN, BLUE);
-        put(4, 2, "The old builds, on emulated PCs: an 8086 with a BIOS and a floppy for", LGREY, BLACK);
-        put(4, 3, "K-DOS, and a 32-bit 386 that loads BOOT OS the way GRUB did.", LGREY, BLACK);
-        put(4, 5, "Images", LCYAN, BLACK);
+        put(4, 2, "Old systems, on emulated PCs: one with a BIOS and a floppy drive for DOS,", LGREY, BLACK);
+        put(4, 3, "ELKS and K-DOS, and a 32-bit 386 that loads BOOT OS the way GRUB did.", LGREY, BLACK);
+        put(4, 5, "Systems", LCYAN, BLACK);
         for(int r = 0; r < LIST_H && top + r < n; r++){
             int i = top + r, on = sel == i;
             const char *where;
             if(i < RETRO_NIMAGES){
                 snprintf(row, sizeof row, " %-38.38s", retro_images[i].title);
-                where = retro_images[i].multiboot ? "built in, 386" : "built in, 8086";
+                where = retro_images[i].multiboot ? "built in, 386" : "built in, floppy";
             } else {
                 snprintf(row, sizeof row, " %-38.38s", g_disk[i - RETRO_NIMAGES]);
                 where = is_iso(g_disk[i - RETRO_NIMAGES]) ? "RETRO folder, CD" : "RETRO folder";
@@ -655,6 +686,7 @@ static void usage(void){
 int rp_main(int argc, char **argv){
     const char *file = 0, *boot = 0;
     rp_font_build(g_font);
+    rp_font8_build(g_font8, g_font);
     for(int i = 1; i < argc; i++){
         if(!strcmp(argv[i], "--boot") && i + 1 < argc) boot = argv[++i];
         else if(!strcmp(argv[i], "--mem") && i + 1 < argc){

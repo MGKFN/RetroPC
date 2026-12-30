@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════
-   retropc/font.c -- the text screen's font.  v0.9.7.5.
+   emu/pcfont.c -- the text screen's font.  v0.9.7.5.
 
    include/font8x16.h is the kernel's framebuffer font: ASCII from
    koi8x16 and the CP437 accented letters at 0x80-0xA5. HavenDOS draws
@@ -13,9 +13,15 @@
    arms a character has, and the symbols are the 8x8 shapes
    drivers/vga.c already patches into the VGA font (v0.7.15), drawn
    twice as tall.
+
+   1.1.0: moved here from src/, because the letters a PC draws in a
+   graphics mode come from the same font, out of its ROM; and made in
+   8 lines as well, for 50 lines of text and for 320x200.
    ════════════════════════════════════════════════════════════════════ */
 #include <string.h>
 #include "font8x16.h"
+#include "font8x8.h"
+#include "pcbios.h"
 
 /* ── box drawing, 0xB3-0xDA ───────────────────────────────────────────
    Each character is up to four arms -- up, down, left, right -- each
@@ -157,4 +163,16 @@ void rp_font_build(unsigned char *f /* 256 * 16 */){
         if(!blank) continue;                     /* the font has one */
         for(int y = 0; y < 8; y++) g[2 * y] = g[2 * y + 1] = g_syms[i].rows[y];
     }
+}
+
+/* The same in 8 lines: font8x8.h where it has the letter, the tall one
+   with every two lines laid over each other where it has not. */
+void rp_font8_build(unsigned char *f8 /* 256 * 8 */, const unsigned char *f16){
+    memcpy(f8, font8x8, 256 * 8);
+    for(int c = 0; c < 256; c++){
+        int blank = 1;
+        for(int y = 0; y < 8; y++) if(f8[c * 8 + y]) blank = 0;
+        if(blank) for(int y = 0; y < 8; y++) f8[c * 8 + y] = (unsigned char)(f16[c * 16 + 2 * y] | f16[c * 16 + 2 * y + 1]);
+    }
+    for(int y = 0; y < 8; y++) for(int c = 0xB0; c <= 0xB2; c++) f8[c * 8 + y] = f16[c * 16 + y];
 }

@@ -16,7 +16,8 @@ The ASAN build runs the K-DOS cases again (seconds each). The 386 cases
 run on the -O2 build only: a BOOT OS boot is about 1.4 billion
 instructions, which is 20 s optimised and minutes under the sanitiser.
 """
-import os, shutil, subprocess, sys, tempfile
+import os, shutil, subprocess, sys, tempfile, threading
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARCH = os.path.join(ROOT, "images")
@@ -24,6 +25,7 @@ KDOS = os.path.join(ARCH, "kdos-beta-1.1b.img")
 HD_BYTES = 1 * 16 * 63 * 512
 
 total = fails = 0
+CPUS = threading.Semaphore(max(2, os.cpu_count() or 2))    # that many old PCs at once
 
 
 def ck(what, ok, detail=""):
@@ -55,7 +57,8 @@ def run(d, *args, keys="", after=1500, timeout=300):
     if keys:
         cmd += ["--keys", keys]
     cmd += ["--after", str(after)] + list(args)
-    p = subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=timeout)
+    with CPUS:
+        p = subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=timeout)
     return p.returncode, p.stdout, p.stderr
 
 
@@ -126,10 +129,10 @@ def kdos_cases(binary, tag):
     shutil.copy(KDOS, os.path.join(d, "RETRO", "OLDONE.IMG"))
     open(os.path.join(d, "RETRO", "NOTES.TXT"), "w").write("not an image")
     rc, out, err = run(d, after=500)
-    ck(f"{tag}: the list shows the four built in, then RETRO's .IMG and not its .TXT",
+    ck(f"{tag}: the list shows what is built in, then RETRO's .IMG and not its .TXT",
        all(s in out for s in ("K-DOS Beta 1.1b", "BOOT OS 0.3.1", "BOOT OS 0.5.0", "BOOT OS 0.5.2",
-                              "OLDONE.IMG", "RETRO folder")) and "NOTES.TXT" not in out, out)
-    rc, out, err = run(d, keys=r"{DOWN}{DOWN}{DOWN}{DOWN}\nadmin\n1234\nhelp\n")
+                              "FreeDOS", "ELKS 0.9.2", "MikeOS 4.7.0", "OLDONE.IMG", "RETRO folder")) and "NOTES.TXT" not in out, out)
+    rc, out, err = run(d, keys=r"{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}\nadmin\n1234\nhelp\n")
     ck(f"{tag}: Enter on it boots it from the folder", "Commands: time, calc" in out, out + err)
     ck(f"{tag}: and F4 from a PC started in the list goes back to the list",
        "Up/Down choose" in run(d, keys=r"\n{W500}{F4}", after=800)[1])
@@ -169,12 +172,88 @@ def boot386_cases(binary):
     iso = os.path.join(d, "RETRO", "BOOT52.ISO")
     subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-R", "-o", iso, iso_dir], check=True,
                    capture_output=True)
-    rc, out, err = run(d, keys=r"{DOWN}{DOWN}{DOWN}{DOWN}\n", after=500)
+    rc, out, err = run(d, keys=r"{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}\n", after=500)
     ck("386: a .ISO in RETRO is listed and Enter shows the menu off the CD",
        "BOOT OS v0.5.2" in out and "Its boot menu" in out, out + err)
     rc, out, err = run(d, iso, keys=r"{W500}\n{W25000}", after=500)
     ck("386: and its kernel boots to its login screen", "Password:" in out and "v0.5.2" in out, out + err)
     shutil.rmtree(d)
+
+
+def shot(d, *args, **kw):
+    """the picture at the end: (w, h, the pixels as a set, and how many are not the most common one)"""
+    p = os.path.join(d, "shot.ppm")
+    r = run(d, *args, "--shot", p, **kw)
+    _, size, _, px = open(p, "rb").read().split(b"\n", 3)
+    w, h = map(int, size.split())
+    from collections import Counter
+    c = Counter(px[i:i + 3] for i in range(0, len(px), 3))
+    return w, h, c, r
+
+
+def os_cases(binary):
+    """1.1.0: the systems that are not ours, and graphics"""
+    def freedos(d):
+        rc, out, err = run(d, "--boot", "FREEDOS", keys=r"{W6000}ver\nmem\n", after=4000)
+        ck("FreeDOS: boots to its prompt, FreeCOM answers, MEM sees 640K",
+           "FreeCom version" in out and "Conventional" in out and "640K" in out, out + err)
+
+    def freedos_game(d):
+        a = shot(d, "--boot", "FREEDOS", keys=r"{W6000}invaders\n", after=5000)
+        b = shot(d, "--boot", "FREEDOS", keys=r"{W6000}invaders\n{W3000}x", after=5000)
+        red = b"\xff\x55\x55"
+        ck("FreeDOS: INVADERS draws its title in graphics", a[:2] == (320, 200) and len(a[2]) >= 6, a[:3])
+        ck("FreeDOS: INVADERS starts with a key (it listens on INT 15h AH=4Fh)", b[2][red] > 1000 > a[2][red], (a[2][red], b[2][red]))
+
+    def freedos_50(d):
+        w, h, c, r = shot(d, "--boot", "FREEDOS", keys=r"{W6000}zmiy\n{W2000}\n", after=1500)
+        lines = r[1].split("\n")
+        ck("FreeDOS: ZMIY gets its 50 lines of text", (w, h) == (640, 400) and len(lines) >= 50 and "SCORE" in lines[0], (w, h, len(lines), lines[:2]))
+
+    def freedos_mouse(d):
+        w, h, c, r = shot(d, "--boot", "FREEDOS", keys=r"{W6000}sudoku86\n", after=5000)
+        ck("FreeDOS: CTMOUSE finds the serial mouse (SUDOKU86 will not start without one)", (w, h) != (640, 400), (w, h, r[1][-300:]))
+
+    def elks(d):
+        rc, out, err = run(d, "--boot", "ELKS", keys=r"{W9000}root\n{W1000}uname -a\necho HeLLo\n", after=2000)
+        ck("ELKS: boots, root logs in, and capitals are capitals", "ELKS" in out and "\nHeLLo" in out, out + err)
+
+    def elks_paint(d):
+        a = shot(d, "--boot", "ELKS", keys=r"{W9000}root\n{W1000}paint\n{W8000}{M-100,40,0}{M0,40,0}", after=3000)
+        b = shot(d, "--boot", "ELKS", keys=r"{W9000}root\n{W1000}paint\n{W8000}{M-100,40,0}{M0,40,1}{M60,40,1}{M0,0,0}", after=3000)
+        white = b"\xff\xff\xff"
+        ck("ELKS: paint runs in 640x480 with 16 colours, and the mouse draws a line",
+           a[:2] == (640, 480) and len(a[2]) >= 15 and b[2][white] > a[2][white] + 100, (a[:2], len(a[2]), a[2][white], b[2][white]))
+
+    def elks_arrow(d):
+        # the arrow stands at 320,240, on 480 lines in a window of 400; it once
+        # went right when the mouse went left
+        def at(keys):
+            p = os.path.join(d, "arrow.ppm")
+            run(d, "--boot", "ELKS", "--shot", p, keys=r"{W9000}nxstart\n{W14000}" + keys, after=2500)
+            _, size, _, px = open(p, "rb").read().split(b"\n", 3)
+            w, h = map(int, size.split())
+            bg = px[(w * (h - 5) + 5) * 3:][:3]
+            on = [(x, y) for y in range(h) for x in range(560) if px[(y * w + x) * 3:][:3] != bg]
+            return min(x for x, y in on), min(y for x, y in on)
+        got = at("{M-100,30,0}")
+        ck("ELKS: the desktop's arrow goes where the mouse goes, as far", got == (220, 276), got)
+
+    def mikeos(d):
+        rc, out, err = run(d, "--boot", "MIKEOS", keys=r"{W1500}\n", after=1500)
+        ck("MikeOS: boots (it uses 32-bit registers) and lists its programs", "Please select a file" in out and "FILEMAN.BIN" in out, out + err)
+
+    def mode13(d):
+        w, h, c, r = shot(d, "--boot", "BOOTOS52", keys=r"{W500}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}\n{W25000}bootos\n1234\n", after=6000)
+        ck("BOOT OS 0.5.2: its mode 13h desktop is shown, with its own colours",
+           (w, h) == (320, 200) and len(c) >= 12, (w, h, len(c), r[1][-300:]))
+
+    def one(f):
+        d = home(binary)
+        f(d)
+        shutil.rmtree(d)
+    with ThreadPoolExecutor(8) as ex:
+        list(ex.map(one, [freedos, freedos_game, freedos_50, freedos_mouse, elks, elks_paint, elks_arrow, mikeos, mode13]))
 
 
 def font_case():
@@ -210,7 +289,7 @@ int main(void){
 ''')
     exe = src[:-2]
     subprocess.run(["gcc", "-O1", "-iquote", os.path.join(ROOT, "include"), "-o", exe, src,
-                    os.path.join(ROOT, "src", "font.c")], check=True)
+                    os.path.join(ROOT, "emu", "pcfont.c")], check=True)
     r = dict(ln.split() for ln in subprocess.run([exe], capture_output=True, text=True).stdout.split("\n") if ln)
     ck("font: every glyph from B0 to DF is drawn (the kernel's font leaves them blank)", r.get("blank") == "0", r)
     ck("font: C4 is one row across", r.get("C4") == "1", r)
@@ -225,10 +304,12 @@ def main():
         sys.exit("usage: test_retropc.py <retropc-headless> [<asan build>]")
     print("test_retropc -- Retro PC as a program: K-DOS, BOOT OS, files, the font")
     font_case()
-    kdos_cases(sys.argv[1], "O2")
+    jobs = [(kdos_cases, sys.argv[1], "O2"), (boot386_cases, sys.argv[1]), (os_cases, sys.argv[1])]
     if len(sys.argv) > 2:
-        kdos_cases(sys.argv[2], "asan")
-    boot386_cases(sys.argv[1])
+        jobs.append((kdos_cases, sys.argv[2], "asan"))
+    with ThreadPoolExecutor(len(jobs)) as ex:          # a case has a folder of its own
+        for f in [ex.submit(*j) for j in jobs]:
+            f.result()
     print(f"\n{total - fails}/{total} passed")
     sys.exit(1 if fails else 0)
 

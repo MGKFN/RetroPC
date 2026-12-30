@@ -1,16 +1,18 @@
 RETRO PC  --  Tech Haven Studios
-Retro PC @VER@ -- the old builds on emulated PCs
+Retro PC @VER@ -- old systems on emulated PCs
 =======================================================================
 
-Retro PC runs the oldest Tech Haven Studios builds that survived, on two
-emulated PCs:
+Retro PC runs old systems on two emulated PCs, each with a VGA card and a
+mouse:
 
-  - an 8086 with a PC BIOS and a floppy, for K-DOS Beta 1.1b
+  - a PC with a BIOS and a floppy, for K-DOS Beta 1.1b, the oldest Tech
+    Haven Studios build that survived, and for three systems by others:
+    FreeDOS, ELKS (a tiny Linux for 16-bit PCs) and MikeOS
   - a 32-bit 386 that loads BOOT OS 0.3.1, 0.5.0 and 0.5.2 the way GRUB
     did, from their own boot menus
 
-It is the same Retro PC that is inside HavenDOS (Apps > Retro PC), with
-the same emulators, compiled for Windows and Linux.
+It is the same Retro PC as the one in HavenDOS's App Library, with the
+same emulators, compiled for Windows and Linux.
 
 
 STARTING IT
@@ -32,13 +34,13 @@ THE LIST
   O         open a file     R       look in the RETRO folder again
   Q / Esc   quit
 
-The four built-in images come first. After them: every .IMG (a floppy)
+The seven built-in systems come first. After them: every .IMG (a floppy)
 and .ISO (a CD) in the RETRO folder beside the program. On Windows you
 can also drop a file on the window, or on RetroPC.exe itself.
 
   RetroPC file.img        boots that file straight away
   RetroPC --boot KDOS11B  boots a built-in one: KDOS11B, BOOTOS31,
-                          BOOTOS50, BOOTOS52
+                          BOOTOS50, BOOTOS52, FREEDOS, ELKS, MIKEOS
   RetroPC --mem 64        gives the 386 64 MB (4 to 256; 16 is the default)
 
 
@@ -53,6 +55,16 @@ Every other key goes to the old PC. Logins:
 
   K-DOS Beta 1.1b       admin / 1234
   BOOT OS (all three)   bootos / 1234
+  ELKS                  root for a shell, nxstart for its desktop
+                        (no password)
+
+BOOT OS     choose an entry that says "mode 13h" for its own desktop.
+            Its letters are mirrored there. BOOT OS draws them that way
+            itself: QEMU shows the same. Its "flip" entries open the text
+            desktop.
+FreeDOS     INVADERS, BLKDROP, SUDOKU86, SENET and ZMIY are games; EDIT is
+            an editor. The mouse works.
+ELKS        paint, typed as root, draws with the mouse.
 
 When the old PC stops -- it crashed, halted or asked for something this
 PC does not have -- a box says why. R restarts it.
@@ -78,10 +90,11 @@ copy, for that session.
 WHAT IT CANNOT DO YET
 ---------------------
 
-  - graphics modes (mode 13h, VESA): an entry that uses one boots, and a
-    box says the screen cannot be shown
+  - VESA graphics: an entry that uses one boots, and a box says the
+    screen cannot be shown
+  - DOS programs that need protected mode ("no DPMI")
   - 64-bit kernels (K-DOS 1.0 Beta, multiboot2): listed, and refused
-  - sound, a mouse inside the old PC, a network
+  - sound, a network
 
 Old builds count their own delays in loops, so a boot animation runs at
 the speed of this emulator rather than of the PC it was written for:
@@ -99,6 +112,13 @@ clock, and prints the screen as text when it finishes:
   \n Enter   \t Tab   \e Esc   {F4} {UP} {DOWN} ...   {W500} wait 500 ms
 
 It is what `make test` runs (tests/test_retropc.py).
+
+
+WHOSE THEY ARE
+--------------
+
+FreeDOS, ELKS and MikeOS were made by other people, who let everyone copy
+them. licences/sources.txt says who, and where the source code is.
 
 
 Source: github.com/MGKFN/RetroPC

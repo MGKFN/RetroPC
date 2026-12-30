@@ -5,6 +5,7 @@ From the programs `make` built in build/:
 
   dist/RetroPC-<ver>-windows.zip          RetroPC/RetroPC.exe
                                           RetroPC/README.txt  (CRLF)
+                                          RetroPC/licences/   (of FreeDOS, ELKS, MikeOS)
                                           RetroPC/RETRO/      (empty, ready)
   dist/RetroPC-<ver>-linux-x86_64.tar.gz  RetroPC/retropc, retropc-headless,
                                           README.txt, RETRO/
@@ -17,6 +18,7 @@ import io, os, re, subprocess, sys, tarfile, time, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "build")
+LEGAL = ("SOURCES.txt", "COPYING-GPL2.txt")       # whose the other systems are (1.1.0)
 
 
 def die(m):
@@ -52,6 +54,8 @@ def main():
             z.writestr(zi, data)
         add("RetroPC/RetroPC.exe", open(exe, "rb").read(), 0o755)
         add("RetroPC/README.txt", readme.replace("\n", "\r\n").replace("./retropc", "retropc"))
+        for n in LEGAL:
+            add("RetroPC/licences/" + n.lower(), open(os.path.join(ROOT, "images", n)).read().replace("\n", "\r\n"))
         add("RetroPC/RETRO/", b"", 0o755 | 0o040000)
         add("RetroPC/RETRO/PUT-IMAGES-HERE.txt",
             "Floppy images (.IMG) and CD images (.ISO) in this folder are listed in Retro PC.\r\n"
@@ -73,6 +77,9 @@ def main():
         add("RetroPC/retropc", path=lin, mode=0o755)
         add("RetroPC/retropc-headless", path=hl, mode=0o755)
         add("RetroPC/README.txt", readme.encode())
+        add("RetroPC/licences")
+        for n in LEGAL:
+            add("RetroPC/licences/" + n.lower(), path=os.path.join(ROOT, "images", n))
         add("RetroPC/RETRO")
         add("RetroPC/RETRO/PUT-IMAGES-HERE.txt",
             b"Floppy images (.IMG) and CD images (.ISO) in this folder are listed in Retro PC.\n"
