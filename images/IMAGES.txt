@@ -1,4 +1,5 @@
-# archive/retro/IMAGES.txt -- the old builds Retro PC carries.  v0.9.7.
+# images/IMAGES.txt -- the systems Retro PC carries.
+# Who made the ones that are not ours, and their licences: SOURCES.txt.
 #
 # One line per image:  id | title | file | sha256 | about [| kind]
 #   id     at most 8 letters and digits: it names the image's hard
@@ -14,3 +15,6 @@ KDOS11B | K-DOS Beta 1.1b | kdos-beta-1.1b.img | 03e1be43fb0cc995dfc8b1f2e2f751a
 BOOTOS31 | BOOT OS 0.3.1 | bootos-0.3.1.elf | 53838a1198b7c789bbcec54184224c06284786494c7d130d4013c12254a3d4f5 | The 32-bit line that became HavenDOS. Log in as bootos, password 1234. | multiboot:bootos-0.3.1.cfg
 BOOTOS50 | BOOT OS 0.5.0 | bootos-0.5.0.elf | 695d824ab83d681e6ff548383df6928c7f648490a0193938dcf22d90fb3f4288 | Its banner still says v0.3.0. Log in as bootos, password 1234. | multiboot:bootos-0.5.0.cfg
 BOOTOS52 | BOOT OS 0.5.2 | bootos-0.5.2.elf | bfc26f3260d3b0621ff7e99d12e2dacda7d9faa329cb3c38935394955d864ab0 | Hashed passwords, the last before the rename. bootos / 1234. | multiboot:bootos-0.5.2.cfg
+FREEDOS | FreeDOS | freedos.img | bc19cabf7bd2a641d88e45e7c382bc9573425056bd9e8e5fa55196ce7d15189c | A DOS that is still made today, with an editor and five games.
+ELKS | ELKS 0.9.2, Linux for the 8086 | elks-0.9.2.img | 36e7cb1e6d8619a766ffadaf840a917ebf6e6237ae124ff2ac4b949580701e04 | Log in as root, no password. nxstart opens its desktop.
+MIKEOS | MikeOS 4.7.0 | mikeos-4.7.0.img | e48ff6be7482589deeb190c2fd7cc265f180cfa98595bf42980efdb0cd94a9c0 | A small system in assembly, made to learn from.

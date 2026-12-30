@@ -76,6 +76,7 @@ jobs:
           make dist
           ver="${{ steps.v.outputs.ver }}"
           git archive --format=zip --prefix="RetroPC-$ver/" -o "dist/RetroPC-$ver-source.zip" HEAD
+          python3 tools/make_sources_zip.py "dist/RetroPC-$ver-other-systems-source.zip"
 
       - name: Publish
         if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
@@ -91,12 +92,13 @@ jobs:
             echo "| \`RetroPC-$ver-windows.zip\` | Windows: unzip, run \`RetroPC.exe\`. Nothing to install. |"
             echo "| \`RetroPC-$ver-linux-x86_64.tar.gz\` | Linux: \`retropc\` (X11) and \`retropc-headless\` |"
             echo "| \`RetroPC-$ver-source.zip\` | Building it yourself -- \`make && make test\` |"
+            echo "| \`RetroPC-$ver-other-systems-source.zip\` | The source code of FreeDOS and ELKS, as their licences ask |"
             echo ""
             echo "---"
             echo ""
             cat "changelogs/v$ver.md"
           } > "$notes"
-          files=("dist/RetroPC-$ver-windows.zip" "dist/RetroPC-$ver-linux-x86_64.tar.gz" "dist/RetroPC-$ver-source.zip")
+          files=("dist/RetroPC-$ver-windows.zip" "dist/RetroPC-$ver-linux-x86_64.tar.gz" "dist/RetroPC-$ver-source.zip" "dist/RetroPC-$ver-other-systems-source.zip")
           for f in "${files[@]}"; do [ -f "$f" ] || { echo "::error::missing $f"; exit 1; }; done
           preflag=(); [ "${{ steps.v.outputs.pre }}" = "true" ] && preflag=(--prerelease)
           if gh release view "$tag" >/dev/null 2>&1; then

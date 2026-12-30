@@ -24,6 +24,8 @@
 #include <string.h>
 #include "../emu/cpu386.c"
 #include "../emu/pc386.c"
+#include "../emu/vgacard.c"
+#include "../emu/pcfont.c"
 #include "retro_images.h"
 
 static int total, fails;

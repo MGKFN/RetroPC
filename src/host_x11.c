@@ -28,7 +28,10 @@ static XImage  *img;
 static int      ww, wh;                 /* the window's size          */
 static Atom     a_delete, a_state, a_full;
 static int      full;
-static uint32_t frame[RP_W * RP_H];
+static uint32_t frame[RP_MAX_W * RP_MAX_H];
+static int      fw = RP_W, fh = RP_H;   /* the picture's size         */
+static int      pic_w = RP_W, pic_h = RP_H;   /* and how large it is drawn */
+static int      mx, my, m_have, m_dx, m_dy, m_b, m_new;
 static int      have_frame;
 
 #define KQ 64
@@ -51,17 +54,21 @@ static void draw(void){
     int dw, dh, ox, oy;
     uint32_t *o;
     if(!img || !have_frame) return;
-    dw = ww; dh = ww * RP_H / RP_W;
-    if(dh > wh){ dh = wh; dw = wh * RP_W / RP_H; }
+    /* the shape: a monitor was 4:3 whatever the mode, but text here has
+       always been drawn 640x400, and so are the 200-line modes */
+    int bw = RP_W, bh = fh > 400 || fh == 240 ? 480 : RP_H;
+    dw = ww; dh = ww * bh / bw;
+    if(dh > wh){ dh = wh; dw = wh * bw / bh; }
     /* a whole multiple when one fits: no uneven pixels on an LCD */
-    if(dw >= RP_W){ int s = dw / RP_W; dw = RP_W * s; dh = RP_H * s; }
+    if(dw >= bw){ int s = dw / bw; dw = bw * s; dh = bh * s; }
+    pic_w = dw; pic_h = dh;
     ox = (ww - dw) / 2; oy = (wh - dh) / 2;
     o = (uint32_t *)img->data;
     memset(o, 0, (size_t)ww * (size_t)wh * 4);
     for(int y = 0; y < dh; y++){
-        const uint32_t *src = frame + (y * RP_H / dh) * RP_W;
+        const uint32_t *src = frame + (y * fh / dh) * fw;
         uint32_t *dst = o + (size_t)(oy + y) * (size_t)ww + ox;
-        for(int x = 0; x < dw; x++) dst[x] = src[x * RP_W / dw];
+        for(int x = 0; x < dw; x++) dst[x] = src[x * fw / dw];
     }
     XPutImage(dpy, win, gc, img, 0, 0, 0, 0, (unsigned)ww, (unsigned)wh);
     XFlush(dpy);
@@ -123,6 +130,15 @@ static void pump(void){
             }
             break;
         case KeyPress: { int k = map_key(&e.xkey); if(k != RP_KEY_NONE) kpush(k); break; }
+        case ButtonPress: case ButtonRelease: {
+            int bit = e.xbutton.button == 1 ? 1 : e.xbutton.button == 3 ? 2 : 0;
+            if(e.type == ButtonPress) m_b |= bit; else m_b &= ~bit;
+            m_new = 1;
+            break; }
+        case MotionNotify:
+            if(m_have){ m_dx += e.xmotion.x - mx; m_dy += e.xmotion.y - my; m_new = 1; }
+            mx = e.xmotion.x; my = e.xmotion.y; m_have = 1;
+            break;
         case ClientMessage:
             if((Atom)e.xclient.data.l[0] == a_delete) kpush(RP_KEY_QUIT);
             break;
@@ -158,7 +174,7 @@ int host_open(const char *title){
     hints.flags = PMinSize;
     hints.min_width = RP_W / 2; hints.min_height = RP_H / 2;
     XSetWMNormalHints(dpy, win, &hints);
-    XSelectInput(dpy, win, ExposureMask | KeyPressMask | StructureNotifyMask);
+    XSelectInput(dpy, win, ExposureMask | KeyPressMask | StructureNotifyMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask);
     a_delete = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
     a_state  = XInternAtom(dpy, "_NET_WM_STATE", False);
     a_full   = XInternAtom(dpy, "_NET_WM_STATE_FULLSCREEN", False);
@@ -170,8 +186,17 @@ int host_open(const char *title){
     return img ? 0 : -1;
 }
 
-void host_present(const uint32_t *px){
-    memcpy(frame, px, sizeof frame);
+int host_mouse(int *dx, int *dy, int *b){
+    if(!m_new) return 0;
+    *dx = m_dx * RP_W / pic_w; *dy = m_dy * RP_H / pic_h; *b = m_b;
+    m_dx -= *dx * pic_w / RP_W; m_dy -= *dy * pic_h / RP_H;
+    m_new = 0;
+    return 1;
+}
+
+void host_present(const uint32_t *px, int w, int h){
+    memcpy(frame, px, (size_t)(w * h) * 4);
+    fw = w; fh = h;
     have_frame = 1;
     draw();
 }

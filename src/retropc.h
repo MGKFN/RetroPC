@@ -29,9 +29,14 @@
    ════════════════════════════════════════════════════════════════════ */
 #include <stdint.h>
 
-/* the picture the program draws: 80x25 cells of 8x16 pixels */
+/* the picture the program draws in text: 80x25 cells of 8x16 pixels.
+   In a graphics mode it is the size of the mode, up to RP_MAX_W by
+   RP_MAX_H (1.1.0), and a host stretches it to a 4:3 or 8:5 window. */
 #define RP_W 640
 #define RP_H 400
+#define RP_ROWS 50                    /* of text, at most (1.1.0) */
+#define RP_MAX_W 720
+#define RP_MAX_H 480
 
 /* host_key() returns a HavenDOS key code (ASCII; Enter is '\n';
    0x100 | set-1 scancode for the keys without one) or one of these */
@@ -41,7 +46,11 @@
 
 /* ── what a host provides ─────────────────────────────────────────── */
 int         host_open(const char *title);          /* 0, or -1       */
-void        host_present(const uint32_t *px);      /* RP_W x RP_H    */
+void        host_present(const uint32_t *px, int w, int h);
+/* how far the pointer moved since the last call, in 640ths of the
+   picture's width and 400ths of its height, and the buttons held (1
+   left, 2 right). 1 if anything changed. */
+int         host_mouse(int *dx, int *dy, int *buttons);
 int         host_key(void);
 uint32_t    host_ms(void);                         /* monotonic      */
 void        host_sleep(uint32_t ms);
@@ -65,4 +74,4 @@ int  rp_main(int argc, char **argv);
 /* for host_null.c */
 extern uint32_t rp_frame_cap;          /* instructions per frame, at most  */
 extern int      rp_dump;               /* print the screen as text at exit */
-void rp_screen_text(char *out);        /* 25 lines of 80, '\n' after each  */
+void rp_screen_text(char *out);        /* 25 lines of 80 (or up to RP_ROWS), '\n' after each */

@@ -28,7 +28,10 @@
 #include "keys.h"
 
 static HWND     g_wnd;
-static uint32_t g_frame[RP_W * RP_H];
+static uint32_t g_frame[RP_MAX_W * RP_MAX_H];
+static int      g_fw = RP_W, g_fh = RP_H;      /* the picture's size         */
+static int      g_dw = RP_W, g_dh = RP_H;      /* and how large it is drawn  */
+static int      m_x, m_y, m_have, m_dx, m_dy, m_b, m_new;
 static int      g_have;
 static int      g_full;
 static WINDOWPLACEMENT g_place;
@@ -44,9 +47,13 @@ static void paint(HDC dc){
     BITMAPINFO bi;
     GetClientRect(g_wnd, &rc);
     ww = rc.right; wh = rc.bottom;
-    dw = ww; dh = ww * RP_H / RP_W;
-    if(dh > wh){ dh = wh; dw = wh * RP_W / RP_H; }
-    if(dw >= RP_W){ int s = dw / RP_W; dw = RP_W * s; dh = RP_H * s; }
+    {   /* 640x400, or 640x480 for the modes of that shape: host_x11.c */
+        int bw = RP_W, bh = g_fh > 400 || g_fh == 240 ? 480 : RP_H;
+        dw = ww; dh = ww * bh / bw;
+        if(dh > wh){ dh = wh; dw = wh * bw / bh; }
+        if(dw >= bw){ int s = dw / bw; dw = bw * s; dh = bh * s; }
+        g_dw = dw > 0 ? dw : 1; g_dh = dh > 0 ? dh : 1;
+    }
     ox = (ww - dw) / 2; oy = (wh - dh) / 2;
     /* the bars around it */
     PatBlt(dc, 0, 0, ww, oy, BLACKNESS);
@@ -56,13 +63,13 @@ static void paint(HDC dc){
     if(!g_have) { PatBlt(dc, ox, oy, dw, dh, BLACKNESS); return; }
     memset(&bi, 0, sizeof bi);
     bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-    bi.bmiHeader.biWidth = RP_W;
-    bi.bmiHeader.biHeight = -RP_H;            /* top-down */
+    bi.bmiHeader.biWidth = g_fw;
+    bi.bmiHeader.biHeight = -g_fh;            /* top-down */
     bi.bmiHeader.biPlanes = 1;
     bi.bmiHeader.biBitCount = 32;
     bi.bmiHeader.biCompression = BI_RGB;
     SetStretchBltMode(dc, COLORONCOLOR);       /* nearest: sharp pixels */
-    StretchDIBits(dc, ox, oy, dw, dh, 0, 0, RP_W, RP_H, g_frame, &bi, DIB_RGB_COLORS, SRCCOPY);
+    StretchDIBits(dc, ox, oy, dw, dh, 0, 0, g_fw, g_fh, g_frame, &bi, DIB_RGB_COLORS, SRCCOPY);
 }
 
 static void toggle_full(void){
@@ -129,6 +136,15 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
         else if(w == 127) ;                         /* Ctrl+Backspace */
         else if(w < 0x80) kpush((int)w);
         return 0;
+    case WM_LBUTTONDOWN: m_b |= 1; m_new = 1; SetCapture(h); return 0;
+    case WM_RBUTTONDOWN: m_b |= 2; m_new = 1; SetCapture(h); return 0;
+    case WM_LBUTTONUP: m_b &= ~1; m_new = 1; if(!m_b) ReleaseCapture(); return 0;
+    case WM_RBUTTONUP: m_b &= ~2; m_new = 1; if(!m_b) ReleaseCapture(); return 0;
+    case WM_MOUSEMOVE: {
+        int x = (short)LOWORD(l), y = (short)HIWORD(l);
+        if(m_have){ m_dx += x - m_x; m_dy += y - m_y; m_new = 1; }
+        m_x = x; m_y = y; m_have = 1;
+        return 0; }
     case WM_DROPFILES: {
         HDROP d = (HDROP)w;
         if(DragQueryFileA(d, 0, g_drop, sizeof g_drop)) kpush(RP_KEY_DROP);
@@ -174,9 +190,18 @@ static void pump(void){
     }
 }
 
-void host_present(const uint32_t *px){
+int host_mouse(int *dx, int *dy, int *b){
+    if(!m_new) return 0;
+    *dx = m_dx * RP_W / g_dw; *dy = m_dy * RP_H / g_dh; *b = m_b;
+    m_dx -= *dx * g_dw / RP_W; m_dy -= *dy * g_dh / RP_H;
+    m_new = 0;
+    return 1;
+}
+
+void host_present(const uint32_t *px, int w, int h){
     HDC dc;
-    memcpy(g_frame, px, sizeof g_frame);
+    memcpy(g_frame, px, (size_t)(w * h) * 4);
+    g_fw = w; g_fh = h;
     g_have = 1;
     dc = GetDC(g_wnd);
     paint(dc);

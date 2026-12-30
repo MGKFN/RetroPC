@@ -1,10 +1,11 @@
-# The old builds
+# The systems that are built in
+
+## The old builds
 
 These are the old builds of Tech Haven Studios operating systems, kept
-exactly as they were found: disk images from before BOOT OS, and since
-0.9.7.2 the BOOT OS kernels themselves. Retro PC (the `retro`
-command, or Apps > Retro PC) boots them inside HavenDOS on an emulated
-PC, with its own pretend hard disk, so they can never touch a real one.
+exactly as they were found: disk images from before BOOT OS, and the
+BOOT OS kernels themselves. Retro PC boots them on an emulated PC, with
+its own pretend hard disk, so they can never touch a real one.
 
 | Image | What it is |
 |---|---|
@@ -34,10 +35,22 @@ menu are kept here -- the rest of each 5 MB ISO was GRUB.
   prompt after a key. That is K-DOS itself: QEMU with a real BIOS does
   exactly the same, screen for screen.
 
+## The others (1.1.0)
+
+| Image | What it is |
+|---|---|
+| `freedos.img` | A FreeDOS boot floppy put together by `tools/make_freedos_img.py` from the FreeDOS project's own packages, each at an exact commit: kernel, FreeCOM, EDIT, a mouse driver, a few tools and five games. The script makes the same bytes every time. |
+| `elks-0.9.2.img` | The ELKS project's own floppy, unchanged. |
+| `mikeos-4.7.0.img` | The MikeOS project's own floppy, unchanged. |
+
+`SOURCES.txt` has who made them, their licences and where the source is;
+`COPYING-GPL2.txt` is the licence most of them are under. Both go into the
+downloads. `tools/make_sources_zip.py` packs that source for a release.
+
 ## Adding one
 
 Put the image here, add a line to `IMAGES.txt` with its SHA-256, and
-build. tools/make_retro_images.py embeds every listed image in the
-kernel and refuses a file whose hash has changed. An image does not
-have to be built in to be run: `retro <file>` boots any image on the
-HavenDOS disk.
+build. `tools/make_retro_images.py` embeds every listed image in the
+program and refuses a file whose hash has changed. Only what may be passed
+on: no Microsoft software. An image does not have to be built in to be run:
+put it in the RETRO folder.

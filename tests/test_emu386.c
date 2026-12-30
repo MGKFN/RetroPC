@@ -17,6 +17,8 @@
 #include <stdint.h>
 #include "../emu/cpu386.c"
 #include "../emu/pc386.c"
+#include "../emu/vgacard.c"
+#include "../emu/pcfont.c"
 #include "retro_images.h"
 
 static int total, fails;
@@ -357,7 +359,7 @@ static void part3(void){
         ck(w, run_until(&pc, "Password:", 60000), (long)pc.cpu.eip);
         snprintf(w, sizeof w, "%s: its command line reached the kernel (\"%.60s\")", im->title, (const char *)(mem + 0x9800));
         ck(w, strstr((const char *)(mem + 0x9800), "mode=desktop gfx=text") != 0, 0);
-        if(i == RETRO_NIMAGES - 1){
+        if(!strcmp(im->id, "BOOTOS52")){
             type(&pc, "bootos\n1234\n");
             snprintf(w, sizeof w, "%s: bootos / 1234 reaches its desktop", im->title);
             ck(w, run_until(&pc, "Tab=Shell", 10000), (long)pc.cpu.eip);
