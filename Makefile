@@ -66,6 +66,12 @@ test: build/retro_images.h
 	@$(CC) -std=gnu99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -iquote include -iquote tests \
 	       -Wno-builtin-declaration-mismatch -o /tmp/rp_tvga tests/test_vga.c emu/cpu86.c emu/pcbios.c emu/vgacard.c emu/pcfont.c && \
 	  ASAN_OPTIONS=detect_leaks=0 python3 tools/run_suite.py --name test_vga --min 19 -- /tmp/rp_tvga
+	@echo "── test_review ────────────────────────────"
+	@echo "  what a review of 1.1.0 found: ECX behind a 67h, graphics pages, a held Shift, the PS/2 port"
+	@$(CC) -std=gnu99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -iquote include \
+	       -Wno-builtin-declaration-mismatch -o /tmp/rp_trev tests/test_review.c emu/cpu86.c emu/pcbios.c emu/vgacard.c emu/pcfont.c \
+	       emu/cpu386.c emu/pc386.c && \
+	  ASAN_OPTIONS=detect_leaks=0 python3 tools/run_suite.py --name test_review --min 17 -- /tmp/rp_trev
 	@echo "── test_emu386 ────────────────────────────"
 	@echo "  the 386: its ALU against this CPU, programs, BOOT OS booted, the keyboard's bytes"
 	@$(CC) -std=gnu99 -O2 -iquote include -iquote build -Wall -Wno-builtin-declaration-mismatch \

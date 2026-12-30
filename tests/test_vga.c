@@ -81,7 +81,7 @@ int main(void){
         vga_size(&v, &w, &h);
         if(w < 1 || h < 1 || w > VGA_MAX_W || h > VGA_MAX_H){ check("a size it can be drawn in", 0); break; }
         vga_draw(&v, b8, px, pal);
-        for(int i = 0; i < 20; i++){ int x = rand() % 4000 - 1000, y = rand() % 4000 - 1000; vga_pset(&v, b8, x, y, (uint8_t)rand()); vga_pget(&v, b8, x, y); }
+        for(int i = 0; i < 20; i++){ int x = rand() % 4000 - 1000, y = rand() % 4000 - 1000; vga_pset(&v, b8, (uint32_t)rand(), x, y, (uint8_t)rand()); vga_pget(&v, b8, (uint32_t)rand(), x, y); }
     }
     check("1,500 cards full of nonsense were drawn", 1);
     printf("%d/%d passed\n", total - fails, total);
